@@ -102,5 +102,5 @@ Il ne faut donc pas affirmer que chaque Pod Shipping possède son propre fichier
 1. Ajouter les valeurs CPU et mémoire mesurées avec `docker stats --no-stream` avant `docker compose stop` dans la réponse Q2g.
 2. Joindre les captures d'écran demandées pour les étapes du TP.
 3. Ajouter la réponse à la question commune indiquée dans le message personnel.
-4. Vérifier la présence d'une `readinessProbe` avec un délai initial d'environ 60 secondes : le Deployment livré actuellement ne contient pas de `readinessProbe`.
-5. Si une Pull Request est obligatoire, la créer : les modifications ont été poussées directement sur la branche `main` (commit `f70532c`).
+4. **ReadinessProbe :** configurée et vérifiée dans `k8s/shipping-service/deployment.yaml`. Elle utilise une vérification TCP sur le port `8086`, avec un délai initial de 60 secondes. Le Deployment affiche 3 réplicas disponibles sur 3.
+5. **Pull Request :** les modifications ont été poussées directement sur la branche `main`. Si une Pull Request est obligatoire, vérifier avec l'enseignant la procédure attendue.
