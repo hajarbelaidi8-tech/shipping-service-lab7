@@ -25,7 +25,13 @@ spec:
 
           ports:
             - containerPort: 8086
-
+          readinessProbe:
+            tcpSocket:
+              port: 8086
+            initialDelaySeconds: 60
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
           env:
             - name: DB_URL
               value: "jdbc:mysql://mysql:3306/shipping_db"
