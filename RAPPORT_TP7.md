@@ -7,7 +7,15 @@
 **Commit envoyé :** `f70532c`
 
 ---
+## PART I – Analysis
 
+### Question 1: Why does the original server fail, and why does its failure affect the entire application?
+
+The recurring failures of the original server can be explained by resource exhaustion during periods of high demand. The server has limited CPU (4 cores), RAM (8 GB), and storage resources. When many users access the e-commerce application simultaneously, these resources may become insufficient, causing high latency, service crashes, or server unresponsiveness.
+
+The failure of this single machine affects the entire application because all microservices are hosted on the same server. This creates a **Single Point of Failure (SPOF)**. If the server becomes unavailable, all microservices running on it stop responding, interrupting communication between services and making the entire e-commerce platform unavailable.
+
+To solve this problem, the application should be distributed across multiple servers using Kubernetes. Replication, automatic recovery, and load balancing improve availability and fault tolerance by reducing dependence on a single machine.
 ## Q2g — Ressources CPU et mémoire
 
 Le conteneur Shipping est configuré avec les ressources suivantes dans `k8s/shipping-service/deployment.yaml` :
