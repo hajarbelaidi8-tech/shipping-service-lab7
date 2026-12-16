@@ -7,6 +7,7 @@
 **Commit envoyé :** `f70532c`
 
 ---
+
 ## PART I – Analysis
 
 ### Question 1: Why does the original server fail, and why does its failure affect the entire application?
@@ -16,6 +17,7 @@ The recurring failures of the original server can be explained by resource exhau
 The failure of this single machine affects the entire application because all microservices are hosted on the same server. This creates a **Single Point of Failure (SPOF)**. If the server becomes unavailable, all microservices running on it stop responding, interrupting communication between services and making the entire e-commerce platform unavailable.
 
 To solve this problem, the application should be distributed across multiple servers using Kubernetes. Replication, automatic recovery, and load balancing improve availability and fault tolerance by reducing dependence on a single machine.
+
 ## Q2g — Ressources CPU et mémoire
 
 Le conteneur Shipping est configuré avec les ressources suivantes dans `k8s/shipping-service/deployment.yaml` :
@@ -27,7 +29,23 @@ Le conteneur Shipping est configuré avec les ressources suivantes dans `k8s/shi
 
 Ces valeurs sont cohérentes avec les besoins d'une application Java/Spring Boot.
 
-**Mesure Docker Compose avant l'arrêt :** à compléter avec les valeurs relevées dans `docker stats --no-stream` (CPU et mémoire). Ces mesures ne sont pas disponibles dans les résultats conservés ; elles ne sont donc pas inventées ici.
+**Mesures Docker Compose :**
+
+Lors d'une nouvelle exécution de l'environnement Docker Compose, la commande `docker stats --no-stream` a affiché les mesures suivantes pour le conteneur `deploy-shipping-service-1` (ID : `3ca153b6dd8a`) :
+
+| Mesure | Valeur |
+|---|---:|
+| CPU | `0,19 %` |
+| Mémoire utilisée | `234,7 MiB` |
+| Limite mémoire affichée par Docker | `7,584 GiB` |
+| Mémoire utilisée (%) | `3,02 %` |
+| Net I/O | `61,1 kB / 41,3 kB` |
+| Block I/O | `156 kB / 32,8 kB` |
+| PIDs | `48` |
+
+Ces mesures ont été relevées le **16/12/2026 à 13:26**, avant l'exécution de `docker compose stop`. La capture correspondante est conservée sous le nom `Q2g_Docker_Compose_Stats.png`.
+
+**Remarque :** il s'agit d'une nouvelle mesure effectuée lors de la reprise de l'environnement Compose, et non d'une mesure récupérée de la première exécution du TP.
 
 ## Q3e — Type du Service Kubernetes
 
@@ -105,10 +123,10 @@ Il ne faut donc pas affirmer que chaque Pod Shipping possède son propre fichier
 - `k8s/nginx/nginx.conf`
 - `k8s/nginx/nginx.yaml`
 
-## Points à compléter avant la remise
+## État de préparation à la remise
 
-1. Ajouter les valeurs CPU et mémoire mesurées avec `docker stats --no-stream` avant `docker compose stop` dans la réponse Q2g.
-2. Joindre les captures d'écran demandées pour les étapes du TP.
-3. Ajouter la réponse à la question commune indiquée dans le message personnel.
+1. **Q2g :** mesures Docker Compose relevées et capture conservée.
+2. **Captures d'écran :** les captures des étapes réalisées sont conservées dans `LAB7 CAPTURES.pdf` et les images séparées.
+3. **Question commune :** réponse ajoutée dans la partie I.
 4. **ReadinessProbe :** configurée et vérifiée dans `k8s/shipping-service/deployment.yaml`. Elle utilise une vérification TCP sur le port `8086`, avec un délai initial de 60 secondes. Le Deployment affiche 3 réplicas disponibles sur 3.
 5. **Pull Request :** les modifications ont été poussées directement sur la branche `main`. Si une Pull Request est obligatoire, vérifier avec l'enseignant la procédure attendue.
