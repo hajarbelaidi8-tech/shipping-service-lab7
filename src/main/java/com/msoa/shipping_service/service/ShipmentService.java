@@ -185,6 +185,30 @@ public class ShipmentService {
         return toResponse(updatedShipment);
     }
 
+    // Cancel shipment for Saga compensation
+    @Transactional
+    public ShipmentResponse cancelShipmentByOrderId(String orderId) {
+
+        Shipment shipment = shipmentRepository.findByOrderId(orderId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Shipment not found for this order"
+                ));
+
+        if (shipment.getStatus() == ShipmentStatus.DELIVERED) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "A delivered shipment cannot be cancelled"
+            );
+        }
+
+        if (shipment.getStatus() == ShipmentStatus.CANCELLED) {
+            return toResponse(shipment);
+        }
+
+        shipment.setStatus(ShipmentStatus.CANCELLED);
+        return toResponse(shipmentRepository.save(shipment));
+    }
     // 7. Convert Entity to Response DTO
     private ShipmentResponse toResponse(Shipment shipment) {
 
@@ -201,3 +225,4 @@ public class ShipmentService {
         );
     }
 }
+
