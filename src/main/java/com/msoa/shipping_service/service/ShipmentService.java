@@ -7,6 +7,7 @@ import com.msoa.shipping_service.dto.ShipmentResponse;
 import com.msoa.shipping_service.dto.UpdateShipmentStatusRequest;
 import com.msoa.shipping_service.entity.Shipment;
 import com.msoa.shipping_service.entity.ShipmentStatus;
+import com.msoa.shipping_service.messaging.ShipmentEventPublisher;
 import com.msoa.shipping_service.messaging.ShipmentRequestedMessage;
 import com.msoa.shipping_service.repository.ShipmentRepository;
 
@@ -26,6 +27,7 @@ public class ShipmentService {
 
     private final ShipmentRepository shipmentRepository;
     private final OrderClient orderClient;
+    private final ShipmentEventPublisher eventPublisher;
 
     // 1. Get all shipments
     public List<ShipmentResponse> getAllShipments() {
@@ -130,7 +132,10 @@ public class ShipmentService {
 
         shipment.setStatus(ShipmentStatus.PREPARING);
 
-        return shipmentRepository.save(shipment);
+        Shipment savedShipment = shipmentRepository.save(shipment);
+        eventPublisher.shipmentCreated(savedShipment);
+
+        return savedShipment;
     }
 
     // 6. Update shipment status
@@ -178,9 +183,11 @@ public class ShipmentService {
         }
 
         // Save only after successful synchronization
+        ShipmentStatus previousStatus = shipment.getStatus();
         shipment.setStatus(newStatus);
 
         Shipment updatedShipment = shipmentRepository.save(shipment);
+        eventPublisher.shipmentStatusChanged(updatedShipment, previousStatus);
 
         return toResponse(updatedShipment);
     }
@@ -206,8 +213,13 @@ public class ShipmentService {
             return toResponse(shipment);
         }
 
+        ShipmentStatus previousStatus = shipment.getStatus();
         shipment.setStatus(ShipmentStatus.CANCELLED);
-        return toResponse(shipmentRepository.save(shipment));
+
+        Shipment cancelledShipment = shipmentRepository.save(shipment);
+        eventPublisher.shipmentStatusChanged(cancelledShipment, previousStatus);
+
+        return toResponse(cancelledShipment);
     }
     // 7. Convert Entity to Response DTO
     private ShipmentResponse toResponse(Shipment shipment) {

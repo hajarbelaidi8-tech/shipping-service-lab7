@@ -27,6 +27,8 @@ spec:
             timeoutSeconds: 5
             failureThreshold: 6
           env:
+            - name: KAFKA_BOOTSTRAP_SERVERS
+              value: "kafka:9092"
             - name: DB_URL
               value: "jdbc:postgresql://postgres:5432/shipping_db"
             - name: DB_USERNAME
