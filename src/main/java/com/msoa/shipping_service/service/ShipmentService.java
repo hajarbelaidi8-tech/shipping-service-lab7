@@ -10,9 +10,12 @@ import com.msoa.shipping_service.entity.ShipmentStatus;
 import com.msoa.shipping_service.messaging.ShipmentEventPublisher;
 import com.msoa.shipping_service.messaging.ShipmentRequestedMessage;
 import com.msoa.shipping_service.repository.ShipmentRepository;
+import com.msoa.shipping_service.security.AuthenticatedUser;
 
 import lombok.RequiredArgsConstructor;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,12 +28,16 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class ShipmentService {
 
+    private static final Logger log = LoggerFactory.getLogger(ShipmentService.class);
+
     private final ShipmentRepository shipmentRepository;
     private final OrderClient orderClient;
     private final ShipmentEventPublisher eventPublisher;
 
     // 1. Get all shipments
-    public List<ShipmentResponse> getAllShipments() {
+    public List<ShipmentResponse> getAllShipments(AuthenticatedUser user) {
+
+        requireAdmin(user);
 
         return shipmentRepository.findAll()
                 .stream()
@@ -39,7 +46,7 @@ public class ShipmentService {
     }
 
     // 2. Get shipment by order ID
-    public ShipmentResponse getShipmentByOrderId(String orderId) {
+    public ShipmentResponse getShipmentByOrderId(String orderId, AuthenticatedUser user) {
 
         Shipment shipment = shipmentRepository.findByOrderId(orderId)
                 .orElseThrow(() -> new ResponseStatusException(
@@ -47,13 +54,16 @@ public class ShipmentService {
                         "Shipment not found for this order"
                 ));
 
+        requireAccess(user, shipment.getUserId());
+
         return toResponse(shipment);
     }
 
     // 3. Create shipment through REST
     public ShipmentResponse createShipment(
             ShipmentRequest request,
-            String authorization
+            String authorization,
+            AuthenticatedUser user
     ) {
 
         // Idempotency: return existing shipment if it already exists
@@ -62,18 +72,21 @@ public class ShipmentService {
         );
 
         if (existingShipment.isPresent()) {
+            requireAccess(user, existingShipment.get().getUserId());
             return toResponse(existingShipment.get());
         }
 
         // Verify order with Orders microservice using JWT
-        orderClient.verifyOrderIsPaid(
+        String ownerId = orderClient.verifyOrderIsPaid(
                 request.getOrderId(),
                 authorization
         );
+        requireAccess(user, ownerId);
 
         // Create and save shipment
         Shipment savedShipment = createAndSaveShipment(
                 request.getOrderId(),
+                ownerId,
                 request.getAddress().getName(),
                 request.getAddress().getAddress(),
                 request.getAddress().getCity()
@@ -103,6 +116,7 @@ public class ShipmentService {
         // Payments publishes this event only after successful payment
         Shipment savedShipment = createAndSaveShipment(
                 message.getOrderId(),
+                message.getUserId(),
                 message.getCustomer().getName(),
                 message.getCustomer().getAddress(),
                 message.getCustomer().getCity()
@@ -114,6 +128,7 @@ public class ShipmentService {
     // 5. Common method to create and save a shipment
     private Shipment createAndSaveShipment(
             String orderId,
+            String userId,
             String name,
             String address,
             String city
@@ -122,6 +137,7 @@ public class ShipmentService {
         Shipment shipment = new Shipment();
 
         shipment.setOrderId(orderId);
+        shipment.setUserId(userId);
         shipment.setName(name);
         shipment.setAddress(address);
         shipment.setCity(city);
@@ -142,8 +158,11 @@ public class ShipmentService {
     public ShipmentResponse updateShipmentStatus(
             Long id,
             UpdateShipmentStatusRequest request,
-            String authorization
+            String authorization,
+            AuthenticatedUser user
     ) {
+
+        requireAdmin(user);
 
         Shipment shipment = shipmentRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(
@@ -194,7 +213,7 @@ public class ShipmentService {
 
     // Cancel shipment for Saga compensation
     @Transactional
-    public ShipmentResponse cancelShipmentByOrderId(String orderId) {
+    public ShipmentResponse cancelShipmentByOrderId(String orderId, AuthenticatedUser user) {
 
         Shipment shipment = shipmentRepository.findByOrderId(orderId)
                 .orElseThrow(() -> new ResponseStatusException(
@@ -202,15 +221,18 @@ public class ShipmentService {
                         "Shipment not found for this order"
                 ));
 
-        if (shipment.getStatus() == ShipmentStatus.DELIVERED) {
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "A delivered shipment cannot be cancelled"
-            );
-        }
+        requireAccess(user, shipment.getUserId());
 
         if (shipment.getStatus() == ShipmentStatus.CANCELLED) {
             return toResponse(shipment);
+        }
+
+        // SHIPPED, IN_TRANSIT et DELIVERED : le colis est déjà parti
+        if (shipment.getStatus() != ShipmentStatus.PREPARING) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Only a PREPARING shipment can be cancelled"
+            );
         }
 
         ShipmentStatus previousStatus = shipment.getStatus();
@@ -221,6 +243,42 @@ public class ShipmentService {
 
         return toResponse(cancelledShipment);
     }
+    // Saga : événement interne, sans utilisateur HTTP
+    @Transactional
+    public void cancelShipmentFromOrderEvent(String orderId, String userId) {
+        Shipment shipment = shipmentRepository.findByOrderId(orderId).orElse(null);
+
+        if (shipment == null || shipment.getStatus() == ShipmentStatus.CANCELLED) {
+            return;
+        }
+
+        if (shipment.getUserId() != null && !shipment.getUserId().equals(userId)) {
+            log.warn("OrderCancelled ignoré : utilisateur différent pour {}", orderId);
+            return;
+        }
+
+        if (shipment.getStatus() != ShipmentStatus.PREPARING) {
+            log.warn("OrderCancelled ignoré : expédition {} déjà {}", orderId, shipment.getStatus());
+            return;
+        }
+
+        shipment.setStatus(ShipmentStatus.CANCELLED);
+        Shipment cancelled = shipmentRepository.save(shipment);
+        eventPublisher.shipmentStatusChanged(cancelled, ShipmentStatus.PREPARING);
+    }
+
+    private void requireAdmin(AuthenticatedUser user) {
+        if (!user.isAdmin()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Admin role required");
+        }
+    }
+
+    private void requireAccess(AuthenticatedUser user, String ownerId) {
+        if (!user.canAccess(ownerId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Access denied to this shipment");
+        }
+    }
+
     // 7. Convert Entity to Response DTO
     private ShipmentResponse toResponse(Shipment shipment) {
 
